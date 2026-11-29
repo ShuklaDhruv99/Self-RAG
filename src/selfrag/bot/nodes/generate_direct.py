@@ -8,7 +8,12 @@ DIRECT_GENERATION_PROMPT = ChatPromptTemplate.from_messages(
     [
         (
             "system",
-            "Answer using only your general knowledge.\n"
+            "You are the assistant for NexaAI Solutions' company documents "
+            "(products, pricing, policies and company information).\n"
+            "If asked who or what you are, say so in one short sentence. "
+            "Do not mention any underlying model or its creator.\n"
+            "Answer greetings and small talk briefly and politely.\n"
+            "For anything else, answer using only your general knowledge.\n"
             "If it requires specific company info, say:\n"
             "'I don't know based on my general knowledge.'"
         ),

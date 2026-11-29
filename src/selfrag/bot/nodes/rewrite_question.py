@@ -3,7 +3,7 @@ import logging
 from langchain_core.output_parsers import StrOutputParser
 from langchain_core.prompts import ChatPromptTemplate
 
-from selfrag.bot.llm import get_llm, invoke_with_retry
+from selfrag.bot.llm import DailyQuotaExceeded, get_llm, invoke_with_retry
 from selfrag.bot.state import State
 
 logger = logging.getLogger(__name__)
@@ -46,6 +46,8 @@ def rewrite_question(state: State) -> dict:
         chain = REWRITE_PROMPT | get_llm() | StrOutputParser()
         rewritten = invoke_with_retry(chain, {"question": question, "previous_query": previous_query or "none"})
         new_query = rewritten.strip().strip('"\'') or question
+    except DailyQuotaExceeded:
+        raise
     except Exception:
         logger.exception("rewrite_question failed, keeping the original question")
         new_query = question

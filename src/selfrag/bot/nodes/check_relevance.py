@@ -4,7 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from langchain_core.documents import Document
 from langchain_core.prompts import ChatPromptTemplate
 
-from selfrag.bot.llm import get_llm, invoke_with_retry
+from selfrag.bot.llm import DailyQuotaExceeded, get_llm, invoke_with_retry
 from selfrag.bot.schemas import RelevanceGrade
 from selfrag.bot.state import State
 from selfrag.rag.baseline import format_context
@@ -20,6 +20,7 @@ IS_RELEVANT_PROMPT = ChatPromptTemplate.from_messages(
             "even if it holds only part of the answer. It does NOT need to answer the question fully.\n"
             "A chunk also counts as relevant if it states something that IMPLIES part of the answer, "
             "even without naming the entity in the question.\n"
+            "If the question asks for several things, a chunk is relevant when it helps with ANY of them.\n"
             "A chunk that is merely about the same general topic, but has nothing that helps "
             "answer this specific question, is NOT relevant.\n\n"
             "Examples:\n"
@@ -44,6 +45,8 @@ def _grade_chunk(question: str, document: Document) -> bool:
         chain = IS_RELEVANT_PROMPT | get_llm().with_structured_output(RelevanceGrade)
         decision: RelevanceGrade = invoke_with_retry(chain, {"question": question, "document": document.page_content})
         return decision.is_relevant
+    except DailyQuotaExceeded:
+        raise
     except Exception:
         logger.exception("relevance grading failed, keeping the chunk")
         return True

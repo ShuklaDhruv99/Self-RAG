@@ -2,7 +2,7 @@ import logging
 
 from langchain_core.prompts import ChatPromptTemplate
 
-from selfrag.bot.llm import get_llm, invoke_with_retry
+from selfrag.bot.llm import DailyQuotaExceeded, get_llm, invoke_with_retry
 from selfrag.bot.schemas import SupportGrade
 from selfrag.bot.state import State
 
@@ -49,6 +49,8 @@ def check_support(state: State) -> dict:
             {"question": state["question"], "answer": state["answer"], "context": state["context"]},
         )
         label = decision.is_sup
+    except DailyQuotaExceeded:
+        raise
     except Exception:
         logger.exception("check_support failed, defaulting to no_support")
         label = "no_support"

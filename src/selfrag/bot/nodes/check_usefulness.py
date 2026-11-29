@@ -2,7 +2,7 @@ import logging
 
 from langchain_core.prompts import ChatPromptTemplate
 
-from selfrag.bot.llm import get_llm, invoke_with_retry
+from selfrag.bot.llm import DailyQuotaExceeded, get_llm, invoke_with_retry
 from selfrag.bot.schemas import UsefulnessGrade
 from selfrag.bot.state import State
 
@@ -20,7 +20,8 @@ IS_USE_PROMPT = ChatPromptTemplate.from_messages(
             "- useful: the answer directly and specifically addresses the question and gives "
             "the user what they asked for.\n"
             "- not_useful: the answer is off-topic, vague, evasive, only repeats the question, "
-            "answers a different question, or says it does not know.\n\n"
+            "answers a different question, says it does not know, or answers only part of a "
+            "multi-part question and says the rest is not specified.\n\n"
             "Examples:\n"
             "- Question: 'How much does the Growth plan cost per user per month?' / "
             "Answer: 'The Growth plan costs INR 5,999 per user per month.' -> useful.\n"
@@ -44,6 +45,8 @@ def check_usefulness(state: State) -> dict:
         chain = IS_USE_PROMPT | get_llm().with_structured_output(UsefulnessGrade)
         decision: UsefulnessGrade = invoke_with_retry(chain, {"question": state["question"], "answer": state["answer"]})
         label = decision.is_use
+    except DailyQuotaExceeded:
+        raise
     except Exception:
         logger.exception("check_usefulness failed, defaulting to not_useful")
         label = "not_useful"
