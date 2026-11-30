@@ -14,6 +14,15 @@ class RelevanceGrade(BaseModel):
         description="True ONLY if the document contains info that helps answer the question."
     )
 
+class ChunkRelevance(BaseModel):
+    index: int = Field(..., description="The chunk number as given in the input, starting at 1.")
+    is_relevant: bool = Field(..., description="True if this chunk helps answer the question.")
+
+
+class BatchRelevanceGrade(BaseModel):
+    verdicts: list[ChunkRelevance] = Field(..., description="One verdict per chunk, in order.")
+
+
 SupportLabel = Literal["fully_supported", "partially_supported", "no_support"]
 
 class SupportGrade(BaseModel):
@@ -38,3 +47,11 @@ class UsefulnessGrade(BaseModel):
                     "not_useful: the answer is off-topic, vague, evasive, only repeats the question, answers a different question, or says it does not know. "
     )
 
+
+
+class AnswerGrade(BaseModel):
+    """ISSUP and ISUSE from one call."""
+    evidence: list[str] = Field(default_factory=list, description="Up to 3 short verbatim context quotes supporting the answer.")
+    is_sup: SupportLabel = Field(..., description="fully_supported, partially_supported or no_support, as defined in CHECK 1.")
+    reason: str = Field(..., description="Short reason in 1 line for the usefulness verdict.")
+    is_use: UseLabel = Field(..., description="useful or not_useful, as defined in CHECK 2.")

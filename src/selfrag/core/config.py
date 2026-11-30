@@ -9,7 +9,15 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=ENV_FILE, extra="ignore")
 
     google_api_key: str
-    gemini_model: str
+    gemini_model: str = "gemini-3.1-flash-lite"
+
+    # Chat model provider: "groq" or "gemini". Embeddings always use Gemini.
+    llm_provider: str = "groq"
+    groq_api_key: str
+    groq_model: str = "openai/gpt-oss-120b"
+    groq_reasoning_effort: str = "low"  # gpt-oss reasoning tokens count against TPM/TPD
+    judge_model: str = ""  # empty = same as groq_model; e.g. openai/gpt-oss-20b
+    llm_calls_per_minute: int = 6  # free tier is 8K tokens/min, so only a few calls fit
     database_url: str
 
     # Embeddings
@@ -26,12 +34,12 @@ class Settings(BaseSettings):
     # Retrieval
     top_k: int = 4
 
-    # Gemini calls: a hung call is cut off after this many seconds, then retried
-    llm_timeout_s: float = 12
+    # Chat model calls: a hung call is cut off after this many seconds, then retried
+    llm_timeout_s: float = 30
     llm_max_retries: int = 1
 
     # Self-RAG loop limits
-    max_rewrites: int = 2
+    max_rewrites: int = 1
     max_generations: int = 2
 
     # Files

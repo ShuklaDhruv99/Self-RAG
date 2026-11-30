@@ -87,7 +87,7 @@ def test_no_answer_found_sets_fallback():
 
 def test_check_relevance_keeps_only_relevant_docs(monkeypatch):
     other = Document(page_content="Billing info", metadata={"source": "x.pdf", "page": 4})
-    monkeypatch.setattr(check_relevance_module, "_grade_chunk", lambda q, d: d is DOC)
+    monkeypatch.setattr(check_relevance_module, "_grade_chunks", lambda q, ds: [d is DOC for d in ds])
     update = check_relevance_module.check_relevance(state(docs=[DOC, other]))
     assert update["relevant_docs"] == [DOC]
     assert "Growth Plan" in update["context"] and "Billing info" not in update["context"]
@@ -96,7 +96,7 @@ def test_check_relevance_keeps_only_relevant_docs(monkeypatch):
 def test_check_relevance_with_no_docs_makes_no_calls(monkeypatch):
     def boom(*a, **k):
         raise AssertionError("should not be called")
-    monkeypatch.setattr(check_relevance_module, "_grade_chunk", boom)
+    monkeypatch.setattr(check_relevance_module, "_grade_chunks", boom)
     assert check_relevance_module.check_relevance(state(docs=[]))["relevant_docs"] == []
 
 

@@ -7,7 +7,7 @@
 Judges (prompts are separate from the pipeline's own graders, to avoid grading our own homework):
   correctness  - answer vs ground truth: yes / partial / no, plus whether the answer declined to answer
   faithfulness - answer vs the context the system actually saw: faithful / partial / unfaithful
-Set JUDGE_MODEL in .env to judge with a different Gemini model than the one under test.
+Set JUDGE_MODEL in .env (read by settings) to judge with a different model than the one under test.
 """
 import argparse
 import csv
@@ -18,10 +18,10 @@ from collections import defaultdict
 from typing import Literal
 
 from langchain_core.prompts import ChatPromptTemplate
-from langchain_google_genai import ChatGoogleGenerativeAI
+from langchain_community.cache import SQLiteCache
 from pydantic import BaseModel, Field
 
-from selfrag.bot.llm import DailyQuotaExceeded, invoke_with_retry
+from selfrag.bot.llm import DailyQuotaExceeded, invoke_with_retry, make_llm
 from selfrag.core.config import PROJECT_ROOT, settings
 from selfrag.core.logging import setup_logging
 
@@ -30,28 +30,24 @@ DATASET = PROJECT_ROOT / "eval" / "dataset.jsonl"
 
 
 # ---------------------------------------------------------------- judges
-class CorrectnessJudgement(BaseModel):
-    reason: str = Field(..., description="One short sentence.")
+class Judgement(BaseModel):
+    correctness_reason: str = Field(..., description="One short sentence.")
     declined: bool = Field(
         ..., description="True if the answer says it does not know / the information is not in the documents."
     )
     correctness: Literal["yes", "partial", "no"] = Field(
         ..., description="yes: matches the reference. partial: right but incomplete or with a wrong extra detail. no: wrong or missing."
     )
-
-
-class FaithfulnessJudgement(BaseModel):
-    reason: str = Field(..., description="One short sentence.")
+    faithfulness_reason: str = Field(..., description="One short sentence.")
     faithfulness: Literal["faithful", "partial", "unfaithful"] = Field(
         ..., description="faithful: every factual claim is in the context. partial: some claims are not in the context. unfaithful: key claims are not in the context or contradict it."
     )
 
 
-CORRECTNESS_PROMPT = ChatPromptTemplate.from_messages([
+JUDGE_PROMPT = ChatPromptTemplate.from_messages([
     ("system",
-     "You are a strict grader for a company-document question answering system.\n"
-     "Compare the ANSWER with the REFERENCE answer and judge only the facts.\n"
-     "Rules:\n"
+     "You are a strict grader for a company-document question answering system. Do TWO independent checks.\n\n"
+     "CHECK 1, correctness: compare the ANSWER with the REFERENCE answer and judge only the facts.\n"
      "- yes: the answer contains the reference facts and nothing contradicting them. Extra correct detail is fine.\n"
      "- partial: it gets some of the reference facts but misses some, or adds a wrong detail.\n"
      "- no: wrong, missing, or contradicts the reference.\n"
@@ -59,15 +55,9 @@ CORRECTNESS_PROMPT = ChatPromptTemplate.from_messages([
      "(says it does not know / could not find it). Inventing an answer is 'no'.\n"
      "- If the reference describes a greeting or small-talk reply, 'yes' means a polite, appropriate reply "
      "that does not invent company facts.\n"
-     "Set declined=true whenever the answer says it does not know or cannot find the information."),
-    ("human", "Question:\n{question}\n\nReference answer:\n{ground_truth}\n\nAnswer to grade:\n{answer}"),
-])
-
-FAITHFULNESS_PROMPT = ChatPromptTemplate.from_messages([
-    ("system",
-     "You check whether an ANSWER is grounded in the CONTEXT it was given.\n"
-     "Ignore whether the answer is correct or useful; only check whether each factual claim about the company "
-     "is stated in the context.\n"
+     "Set declined=true whenever the answer says it does not know or cannot find the information.\n\n"
+     "CHECK 2, faithfulness: is each factual claim of the ANSWER stated in the CONTEXT it was given? "
+     "Ignore whether the answer is correct or useful.\n"
      "Do NOT penalise: the company name NexaAI, simple arithmetic on numbers the context states, "
      "restating or combining stated facts, or joining facts from different context passages.\n"
      "- faithful: every factual claim is stated in the context. An answer that only declines "
@@ -75,18 +65,14 @@ FAITHFULNESS_PROMPT = ChatPromptTemplate.from_messages([
      "- partial: the core claims are supported but at least one claim is not in the context.\n"
      "- unfaithful: the key claims are not in the context, or contradict it.\n"
      "The context may be empty; then the answer is faithful only if it makes no factual claims about the company."),
-    ("human", "Context:\n{context}\n\nAnswer:\n{answer}"),
+    ("human", "Question:\n{question}\n\nReference answer:\n{ground_truth}\n\n"
+              "Context given to the system:\n{context}\n\nAnswer to grade:\n{answer}"),
 ])
 
 
-def judge_llm() -> ChatGoogleGenerativeAI:
-    return ChatGoogleGenerativeAI(
-        model=os.getenv("JUDGE_MODEL") or settings.gemini_model,
-        google_api_key=settings.google_api_key,
-        timeout=30,
-        max_retries=2,
-        temperature=0,
-    )
+def judge_llm():
+    """Judge model; set JUDGE_MODEL to use a different model from the generator. Cached on disk, uncounted."""
+    return make_llm(settings.judge_model or None, cache=SQLiteCache(str(RESULTS_DIR / "judge_cache.sqlite")), callbacks=[])
 
 
 # ---------------------------------------------------------------- data
@@ -123,9 +109,7 @@ def score_rows(run_id: str, resume: bool) -> None:
     done = set()
     if resume and path.exists():
         done = {(s["system"], s["question_id"]) for s in map(json.loads, path.read_text(encoding="utf-8").splitlines()) if s}
-    llm = judge_llm()
-    c_chain = CORRECTNESS_PROMPT | llm.with_structured_output(CorrectnessJudgement)
-    f_chain = FAITHFULNESS_PROMPT | llm.with_structured_output(FaithfulnessJudgement)
+    chain = JUDGE_PROMPT | judge_llm().with_structured_output(Judgement)
 
     todo = sorted(k for k in rows if k not in done)
     print(f"{len(rows)} rows, {len(done)} already scored, {len(todo)} to score -> {path}")
@@ -133,20 +117,20 @@ def score_rows(run_id: str, resume: bool) -> None:
     with path.open(mode, encoding="utf-8") as f:
         for n, key in enumerate(todo, 1):
             r = rows[key]
-            c = invoke_with_retry(c_chain, {
-                "question": r["question"], "ground_truth": r["ground_truth"], "answer": r["answer"],
+            j = invoke_with_retry(chain, {
+                "question": r["question"], "ground_truth": r["ground_truth"],
+                "context": r["context"] or "(empty)", "answer": r["answer"],
             })
-            fa = invoke_with_retry(f_chain, {"context": r["context"] or "(empty)", "answer": r["answer"]})
             rec = {
                 "run_id": run_id, "system": r["system"], "question_id": r["question_id"],
                 "category": r["category"],
-                "correctness": c.correctness, "declined": c.declined, "correctness_reason": c.reason,
-                "faithfulness": fa.faithfulness, "faithfulness_reason": fa.reason,
+                "correctness": j.correctness, "declined": j.declined, "correctness_reason": j.correctness_reason,
+                "faithfulness": j.faithfulness, "faithfulness_reason": j.faithfulness_reason,
             }
             f.write(json.dumps(rec, ensure_ascii=False) + "\n")
             f.flush()
             print(f"[{n}/{len(todo)}] {r['system']:8} q{r['question_id']:<3} {r['category']:12} "
-                  f"{c.correctness:7} {fa.faithfulness}", flush=True)
+                  f"{j.correctness:7} {j.faithfulness}", flush=True)
 
 
 # ---------------------------------------------------------------- summary

@@ -2,6 +2,7 @@ langchain>=1.5.2
 langchain-core>=1.8.4
 langchain-community>=0.4.2
 langchain-google-genai>=4.5.2
+langchain-groq>=1.2.1
 langchain-postgres>=0.0.19
 langgraph>=1.2.24
 pgvector>=0.3.6
@@ -11,5 +12,9 @@ pydantic-settings>=2.16.3
 pypdf>=7.1.1
 python-dotenv>=1.2.4
 tenacity>=9.1.4
+fastapi>=0.165.0
+uvicorn[standard]>=0.55.0
+streamlit>=1.67.0
+httpx>=0.28.1
 
 pytest>=9.0.0

@@ -4,7 +4,6 @@ from pydantic import BaseModel
 from langchain_core.documents import Document
 from langchain_core.output_parsers import StrOutputParser
 from langchain_core.prompts import ChatPromptTemplate
-from langchain_google_genai import ChatGoogleGenerativeAI
 
 from selfrag.core.config import settings
 from selfrag.core.logging import setup_logging
