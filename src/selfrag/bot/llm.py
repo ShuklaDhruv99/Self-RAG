@@ -49,8 +49,8 @@ def get_llm() -> ChatGoogleGenerativeAI:
     return ChatGoogleGenerativeAI(
         model=settings.gemini_model,
         google_api_key=settings.google_api_key,
-        timeout=30,
-        max_retries=2,
+        timeout=settings.llm_timeout_s,
+        max_retries=settings.llm_max_retries,
         temperature=0,
         callbacks=[call_counter],
     )

@@ -179,11 +179,15 @@ def summarise(run_id: str) -> None:
 
     systems = ["naive", "self_rag"]
     by_system = {s: metrics(sorted(k for k in rows if k[0] == s)) for s in systems}
-    cats = sorted({d["category"] for d in dataset.values()})
+    cats = sorted({dataset[k[1]]["category"] for k in rows})
     by_cat = {(s, c): metrics(sorted(k for k in rows if k[0] == s and dataset[k[1]]["category"] == c))
               for s in systems for c in cats}
 
     plain = {"n", "median latency s", "mean LLM calls"}
+
+    tiers = sorted({dataset[k[1]].get("tier", "base") for k in rows})
+    by_tier = {(s, t): metrics(sorted(k for k in rows if k[0] == s and dataset[k[1]].get("tier", "base") == t))
+               for s in systems for t in tiers}
 
     def fmt(v, col=""):
         if v is None:
@@ -195,6 +199,14 @@ def summarise(run_id: str) -> None:
              "| metric | naive | self_rag |", "|---|---|---|"]
     for c in cols:
         lines.append(f"| {c} | {fmt(by_system['naive'][c], c)} | {fmt(by_system['self_rag'][c], c)} |")
+    lines += ["", "## By tier (base = original questions, hard = near-duplicate distractor questions)", "",
+              "| tier | system | n | correct (yes) | faithful | gold source retrieved | median latency s | mean calls |",
+              "|---|---|---|---|---|---|---|---|"]
+    for t in tiers:
+        for s_ in systems:
+            m = by_tier[(s_, t)]
+            lines.append(f"| {t} | {s_} | {m['n']} | {fmt(m['correct (yes)'])} | {fmt(m['faithful'])} | "
+                         f"{fmt(m['gold source retrieved'])} | {m['median latency s']:.1f} | {m['mean LLM calls']:.1f} |")
     lines += ["", "## By category", "",
               "| category | system | n | correct (yes) | faithful | gold source retrieved | median latency s | mean calls |",
               "|---|---|---|---|---|---|---|---|"]

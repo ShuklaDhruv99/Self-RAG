@@ -26,6 +26,10 @@ class Settings(BaseSettings):
     # Retrieval
     top_k: int = 4
 
+    # Gemini calls: a hung call is cut off after this many seconds, then retried
+    llm_timeout_s: float = 12
+    llm_max_retries: int = 1
+
     # Self-RAG loop limits
     max_rewrites: int = 2
     max_generations: int = 2

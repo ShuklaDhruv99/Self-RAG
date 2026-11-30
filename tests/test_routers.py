@@ -10,7 +10,7 @@ from selfrag.bot.graph import (
     build_graph,
     route_after_decide,
     route_after_relevance,
-    route_after_support,
+    route_after_checks,
     route_after_usefulness,
 )
 from selfrag.bot.nodes.no_answer_found import NO_ANSWER_MESSAGE, no_answer_found
@@ -41,7 +41,7 @@ def test_graph_compiles():
 # --- routers ----------------------------------------------------------------
 
 def test_route_after_decide():
-    assert route_after_decide(state(need_retrieval=True)) == "retrieve"
+    assert route_after_decide(state(need_retrieval=True)) == "check_relevance"
     assert route_after_decide(state(need_retrieval=False)) == "generate_direct"
 
 
@@ -54,19 +54,21 @@ def test_route_after_relevance_rewrites_then_gives_up():
     assert route_after_relevance(state(relevant_docs=[], rewrite_count=settings.max_rewrites)) == "no_answer_found"
 
 
-def test_route_after_support_fully_supported_moves_on():
-    assert route_after_support(state(issup="fully_supported", generation_count=1)) == "check_usefulness"
+def test_route_after_checks_fully_supported_follows_usefulness():
+    assert route_after_checks(state(issup="fully_supported", isuse="useful", generation_count=1)) == "end"
+    assert route_after_checks(state(issup="fully_supported", isuse="not_useful", rewrite_count=0)) == "rewrite_question"
 
 
-def test_route_after_support_revises_until_budget_is_used():
-    assert route_after_support(state(issup="partially_supported", generation_count=1)) == "revise_answer"
-    assert route_after_support(state(issup="no_support", generation_count=1)) == "revise_answer"
+def test_route_after_checks_revises_until_budget_is_used():
+    assert route_after_checks(state(issup="partially_supported", isuse="useful", generation_count=1)) == "revise_answer"
+    assert route_after_checks(state(issup="no_support", isuse="useful", generation_count=1)) == "revise_answer"
 
 
-def test_route_after_support_at_limit():
+def test_route_after_checks_at_limit():
     at_limit = settings.max_generations
-    assert route_after_support(state(issup="partially_supported", generation_count=at_limit)) == "check_usefulness"
-    assert route_after_support(state(issup="no_support", generation_count=at_limit)) == "no_answer_found"
+    assert route_after_checks(state(issup="partially_supported", isuse="useful", generation_count=at_limit)) == "end"
+    assert route_after_checks(state(issup="partially_supported", isuse="not_useful", generation_count=at_limit, rewrite_count=0)) == "rewrite_question"
+    assert route_after_checks(state(issup="no_support", isuse="useful", generation_count=at_limit)) == "no_answer_found"
 
 
 def test_route_after_usefulness():
@@ -113,3 +115,14 @@ def test_rewrite_question_updates_counters(monkeypatch):
     update = rewrite_module.rewrite_question(state(rewrite_count=0, generation_count=2))
     assert update["retrieval_query"] == "new query"
     assert update["rewrite_count"] == 1 and update["generation_count"] == 0
+
+
+# --- parallel nodes ---------------------------------------------------------
+
+def test_run_parallel_merges_updates_and_keeps_step_order():
+    from selfrag.bot.nodes.parallel import run_parallel
+
+    a = lambda s: {"issup": "fully_supported", "steps": ["a"]}
+    b = lambda s: {"isuse": "useful", "steps": ["b"]}
+    merged = run_parallel(state(), a, b)
+    assert merged == {"issup": "fully_supported", "isuse": "useful", "steps": ["a", "b"]}
