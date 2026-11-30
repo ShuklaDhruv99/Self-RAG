@@ -32,7 +32,17 @@ docker compose up -d            # Postgres + pgvector on port 5433
 python -m selfrag.rag.ingest    # chunk and embed data/*.pdf
 ```
 
-## Run
+## Run with Docker (one command)
+
+```bash
+cp .env.example .env                      # fill in GOOGLE_API_KEY and GROQ_API_KEY
+docker compose up -d --build              # database + API (:8000) + UI (:8501)
+docker compose run --rm ingest            # first time only: chunk and embed data/*.pdf
+```
+
+Inside Docker the API reaches the database as `db:5432`; `DATABASE_URL` in `.env` is only used for the local setup below.
+
+## Run locally (without Docker for the app)
 
 ```bash
 uvicorn selfrag.api.main:app --port 8000      # API: POST /ask, GET /health

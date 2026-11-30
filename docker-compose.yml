@@ -10,6 +10,48 @@ services:
       - "127.0.0.1:5433:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      retries: 10
+
+  api:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # Inside the compose network the database is "db" on its normal port, whatever .env says.
+      DATABASE_URL: postgresql://postgres:postgres@db:5432/postgres
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  ui:
+    build: .
+    restart: unless-stopped
+    command: ["streamlit", "run", "ui/streamlit_app.py", "--server.address", "0.0.0.0", "--server.port", "8501", "--server.headless", "true"]
+    environment:
+      API_URL: http://api:8000
+    ports:
+      - "127.0.0.1:8501:8501"
+    depends_on:
+      - api
+
+  # One-off: docker compose run --rm ingest   (chunks and embeds the PDFs in ./data)
+  ingest:
+    build: .
+    profiles: ["tools"]
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@db:5432/postgres
+    volumes:
+      - ./data:/app/data:ro
+    command: ["python", "-m", "selfrag.rag.ingest"]
+    depends_on:
+      db:
+        condition: service_healthy
 
 volumes:
   pgdata:
